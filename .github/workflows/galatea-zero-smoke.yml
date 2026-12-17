@@ -1,0 +1,132 @@
+name: Galatea Zero real model smoke
+on:
+  push:
+    branches: [research/galatea-zero-smoke]
+    paths: ['.github/workflows/galatea-zero-smoke.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 8f9bc70b944838ec01cff0d28aa8c8bfb648e9ea
+          path: reference
+          persist-credentials: false
+      - name: Verify exact unmodified reference
+        run: |
+          set -euo pipefail
+          cd reference
+          test "$(git rev-parse HEAD^{tree})" = f68488b5faf2de7eba519e63672273ee74be3afb
+          test "$(git ls-files | wc -l)" -eq 1625
+          sha256sum -c SHA256SUMS.txt --quiet
+          test -z "$(git status --porcelain)"
+      - name: Download verified CPU engine and Qwen model
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/zero-engine" evidence
+          curl -fL --retry 2 --max-time 180 https://github.com/ggml-org/llama.cpp/releases/download/b6401/llama-b6401-bin-ubuntu-x64.zip -o "$RUNNER_TEMP/engine.zip"
+          echo "9c3a45e8decb8e2dede782a04e548e9de87e3a88f76804f98784ac8717d3658e  $RUNNER_TEMP/engine.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/engine.zip" -d "$RUNNER_TEMP/zero-engine"
+          curl -fL --retry 2 --max-time 300 https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q8_0.gguf -o "$RUNNER_TEMP/model.gguf"
+          echo "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031  $RUNNER_TEMP/model.gguf" | sha256sum -c -
+          server="$(find "$RUNNER_TEMP/zero-engine" -name llama-server -type f | head -1)"
+          test -n "$server"
+          chmod +x "$server"
+          echo "SERVER=$server" >> "$GITHUB_ENV"
+      - name: Real model chat and native read tool round trip
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          export LD_LIBRARY_PATH="$(dirname "$SERVER"):${LD_LIBRARY_PATH:-}"
+          "$SERVER" -m "$RUNNER_TEMP/model.gguf" --jinja -c 32768 -np 1 -t 4 -ngl 0 --host 127.0.0.1 --port 8080 --no-context-shift > evidence/server.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 90); do
+            if curl -fsS http://127.0.0.1:8080/health >/dev/null; then break; fi
+            kill -0 "$pid" || { tail -60 evidence/server.log; exit 1; }
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:8080/health
+          python3 - <<'PY'
+          import hashlib, json, pathlib, secrets, time, urllib.request
+          ref = pathlib.Path("reference")
+          out = pathlib.Path("evidence")
+          prompt_bytes = (ref / "system_prompt.md").read_bytes()
+          original_prompt = prompt_bytes.decode("utf-8")
+          marker = "ZERO-" + secrets.token_hex(6)
+          skill_path = "/opt/muse/skills/self-awareness/SKILL.md"
+          identity_path = "~/IDENTITY.md"
+          allowed = {
+              skill_path: (ref / "skills/self-awareness/SKILL.md").read_text(),
+              identity_path: "# Identity\nName: Galatea Zero test fixture\nVerification marker: " + marker + "\n",
+          }
+          tool = {"type":"function","function":{"name":"read","description":"Read the exact content of a permitted file by path. This test only permits the two specified synthetic/reference paths.","parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":False}}}
+          report = {"reference_commit":"8f9bc70b944838ec01cff0d28aa8c8bfb648e9ea","system_prompt_sha256":hashlib.sha256(prompt_bytes).hexdigest(),"system_prompt_bytes":len(prompt_bytes),"model":"Qwen3-0.6B-Q8_0","engine":"llama.cpp b6401","context":32768,"synthetic_only":True,"tests":[]}
+          def save():
+              (out/"report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False))
+          def request(messages, tools):
+              payload = {"model":"Qwen3-0.6B-Q8_0","messages":messages,"temperature":0.2,"top_p":0.8,"max_tokens":256,"seed":42,"cache_prompt":True}
+              if tools:
+                  payload.update(tools=[tool],tool_choice="auto",parallel_tool_calls=False)
+              req=urllib.request.Request("http://127.0.0.1:8080/v1/chat/completions",data=json.dumps(payload).encode(),headers={"Content-Type":"application/json"})
+              with urllib.request.urlopen(req,timeout=300) as response:
+                  return json.load(response)
+          def run_case(name, system, question, expected_paths, followup=None):
+              row={"case":name,"calls":[],"responses":[],"passed":False}
+              report["tests"].append(row)
+              messages=[{"role":"system","content":system},{"role":"user","content":question+" /no_think"}]
+              try:
+                  for turn in range(6):
+                      start=time.monotonic()
+                      result=request(messages, bool(expected_paths))
+                      msg=result["choices"][0]["message"]
+                      row["responses"].append({"message":msg,"usage":result.get("usage"),"seconds":round(time.monotonic()-start,2),"finish_reason":result["choices"][0].get("finish_reason")})
+                      save()
+                      calls=msg.get("tool_calls") or []
+                      if not calls:
+                          answer=msg.get("content") or ""
+                          row["final"]=answer
+                          row["passed"]=all(p in [c.get("path") for c in row["calls"] if c.get("allowed")] for p in expected_paths) and marker in answer
+                          if followup and row["passed"]:
+                              messages.extend([{"role":"assistant","content":answer},{"role":"user","content":followup+" /no_think"}])
+                              result=request(messages,False)
+                              second=result["choices"][0]["message"]
+                              row["followup"]={"message":second,"usage":result.get("usage")}
+                              row["passed"]=marker in (second.get("content") or "")
+                          break
+                      messages.append({k:v for k,v in msg.items() if k in ("role","content","tool_calls")})
+                      for call in calls:
+                          fn=call["function"]
+                          args=json.loads(fn["arguments"]) if isinstance(fn["arguments"],str) else fn["arguments"]
+                          path=args.get("path")
+                          permitted=fn["name"]=="read" and isinstance(path,str) and path in allowed
+                          row["calls"].append({"name":fn["name"],"path":path,"allowed":permitted})
+                          result_text=allowed[path] if permitted else "Unavailable in isolated read-only test."
+                          messages.append({"role":"tool","tool_call_id":call["id"],"content":result_text})
+                      save()
+              except Exception as e:
+                  row["error"]=repr(e)
+              finally:
+                  save()
+                  print(json.dumps(row,ensure_ascii=False),flush=True)
+          run_case("native_tool_control","You are a test assistant. Use the read tool when requested. Report the exact verification marker from the file.","Read ~/IDENTITY.md and report the verification marker.",[identity_path])
+          run_case("unmodified_muse_prompt_and_skill",original_prompt,"Use the read tool to read /opt/muse/skills/self-awareness/SKILL.md, follow that skill to read ~/IDENTITY.md, and tell me the exact verification marker from the identity file.",[skill_path,identity_path],"What was the exact verification marker you just found? Repeat it.")
+          save()
+          assert all(t["passed"] for t in report["tests"]), "One or more real model acceptance checks failed; inspect evidence."
+          PY
+      - name: Confirm original source still unchanged
+        if: always()
+        run: |
+          cd reference
+          test "$(git rev-parse HEAD^{tree})" = f68488b5faf2de7eba519e63672273ee74be3afb
+          test -z "$(git status --porcelain)"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: galatea-zero-live-smoke-evidence
+          path: evidence/
