@@ -1,0 +1,24 @@
+id: despegar
+title: "Despegar"
+description: "Search and compare flight itineraries, flexible dates, monthly price trends and destination deals."
+aliases: [despegar, decolar]
+search_terms: [Despegar, Decolar]
+include_in_prompt: false
+require_auth: false
+features:
+  despegar-checkout:
+    gk: hatch_despegar_checkout
+    methods: [flight.checkout]
+  despegar-connect-card:
+    gk: hatch_connector_not_connected_card
+not_connected_card: despegar-connect-card
+availability:
+  gk: hatch_connector_despegar_enabled
+  confidential_vm: false
+auth:
+  connect: managed_consent
+flights:
+  # Fares from many airlines, in the flight-offers shape; a trip continues
+  # to Despegar's own checkout through the action its row carries.
+  output: offers
+  booking: connector

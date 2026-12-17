@@ -1,0 +1,15 @@
+id: ryanair
+title: "Ryanair"
+description: "Search Ryanair's cheapest one-way and return fares, flights with exact fares, fare calendars, routes and airports, show them as flight cards, and book on ryanair.com."
+aliases: [ryanair]
+include_in_prompt: false
+require_auth: false
+availability:
+  gk: hatch_connector_ryanair_enabled
+  confidential_vm: false
+flights:
+  # Ryanair's own fares, in the flight-offers shape; its trips book on
+  # ryanair.com as the airline's policy says.
+  output: offers
+  booking: airline
+  airlines: [FR]

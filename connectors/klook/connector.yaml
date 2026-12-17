@@ -1,0 +1,11 @@
+id: klook
+title: "Klook"
+description: "Search Klook for attraction and theme park tickets, day tours and experiences, rail passes and transport, travel eSIMs and Wi-Fi, dining and wellness vouchers, and hotels. Check package details, prices and availability, book for the dates you choose, get a Klook payment link to complete checkout, and check your orders and payment status."
+aliases: [klook-connector-cli]
+auth:
+  authorize: cli
+require_auth: true
+include_in_prompt: false
+availability:
+  confidential_vm: true
+  gk: hatch_connector_klook_enabled

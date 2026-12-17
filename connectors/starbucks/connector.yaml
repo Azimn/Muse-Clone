@@ -1,0 +1,11 @@
+id: starbucks
+title: "Starbucks"
+description: "Recommend Starbucks items, price and place pickup orders, and reload saved Starbucks Cards."
+aliases: [starbucks]
+include_in_prompt: false
+require_auth: false
+availability:
+  gk: hatch_starbucks_connector_enabled
+  confidential_vm: true
+auth:
+  authorize: cli

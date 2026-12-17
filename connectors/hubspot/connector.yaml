@@ -1,0 +1,12 @@
+id: hubspot
+title: "HubSpot"
+description: "Plan campaigns and review pipeline insights with HubSpot"
+aliases: [hubspot, hubspot-connector-cli]
+search_terms: [CRM, marketing, records, leads]
+include_in_prompt: false
+require_auth: true
+availability:
+  gk: hatch_connector_hubspot_enable
+  confidential_vm: false
+auth:
+  authorize: cli

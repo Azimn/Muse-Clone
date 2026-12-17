@@ -1,0 +1,11 @@
+id: xero
+title: "Xero"
+description: "Read Xero financial reports, invoices, bills, contacts and bank transactions."
+aliases: [xero-connector-cli]
+auth:
+  authorize: cli
+require_auth: true
+include_in_prompt: false
+availability:
+  gk: hatch_xero_connector_enabled
+  confidential_vm: true

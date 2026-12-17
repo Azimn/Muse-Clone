@@ -1,0 +1,11 @@
+id: careem
+title: "Careem"
+description: "Order food, groceries, and package delivery through Careem."
+aliases: [careem-connector-cli]
+auth:
+  authorize: cli
+require_auth: true
+include_in_prompt: false
+availability:
+  gk: hatch_connector_careem_enabled
+  confidential_vm: true

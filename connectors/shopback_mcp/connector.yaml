@@ -1,0 +1,11 @@
+id: shopback_mcp
+title: "ShopBack"
+description: "Save money through ShopBack with merchant cashback and offers, hotel and flight prices with cashback, and cashback-tracked shopping links. ShopBack Pay promos, eCards and outlets near a named place depend on the linked account's market and eligibility."
+aliases: [shopback-mcp]
+include_in_prompt: false
+require_auth: true
+availability:
+  gk: hatch_connector_shopback_enabled
+  confidential_vm: true
+auth:
+  authorize: cli

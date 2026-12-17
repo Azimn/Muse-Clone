@@ -1,0 +1,11 @@
+id: gusto
+title: "Gusto"
+description: "Payroll insights and updates with Gusto."
+aliases: [gusto]
+include_in_prompt: false
+require_auth: true
+availability:
+  gk: hatch_gusto_connector_enabled
+  confidential_vm: true
+auth:
+  authorize: cli
