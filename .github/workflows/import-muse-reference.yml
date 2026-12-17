@@ -1,0 +1,56 @@
+name: Import exact Muse reference
+on:
+  push:
+    branches: [import/muse-reference]
+    paths: ['.github/workflows/import-muse-reference.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Import and verify immutable reference tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          curl --fail --location --retry 2 --max-time 120 'https://codeberg.org/notaMuseDMeta/muse-prompts-docs-skills/archive/main.zip' -o "$tmp/source.zip"
+          export IMPORT_TMP="$tmp"
+          python3 - <<'PY'
+          import os, pathlib, zipfile
+          base = pathlib.Path(os.environ["IMPORT_TMP"])
+          dest = base / "files"
+          dest.mkdir()
+          seen = set()
+          with zipfile.ZipFile(base / "source.zip") as z:
+              for entry in z.infolist():
+                  if entry.is_dir():
+                      continue
+                  parts = pathlib.PurePosixPath(entry.filename).parts
+                  if len(parts) < 2 or parts[0] != "muse-prompts-docs-skills" or any(p in (".", "..", ".git", "/") for p in parts):
+                      raise RuntimeError("Unexpected archive path")
+                  rel = pathlib.PurePosixPath(*parts[1:])
+                  if rel in seen:
+                      raise RuntimeError("Duplicate path")
+                  seen.add(rel)
+                  target = dest.joinpath(*rel.parts)
+                  target.parent.mkdir(parents=True, exist_ok=True)
+                  target.write_bytes(z.read(entry))
+          if len(seen) != 1625:
+              raise RuntimeError("Unexpected file count")
+          PY
+          export GIT_INDEX_FILE="$tmp/reference.index"
+          cd "$tmp/files"
+          git --git-dir="$GITHUB_WORKSPACE/.git" --work-tree="$tmp/files" -c core.autocrlf=false -c core.filemode=false add --all --force
+          tree="$(git --git-dir="$GITHUB_WORKSPACE/.git" write-tree)"
+          test "$tree" = 'f68488b5faf2de7eba519e63672273ee74be3afb'
+          git --git-dir="$GITHUB_WORKSPACE/.git" config user.name 'Muse reference import'
+          git --git-dir="$GITHUB_WORKSPACE/.git" config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          commit="$(printf '%s\n' 'Import original Muse reference snapshot, byte-for-byte verified' | git --git-dir="$GITHUB_WORKSPACE/.git" commit-tree "$tree")"
+          git --git-dir="$GITHUB_WORKSPACE/.git" push origin "$commit:refs/heads/reference/muse-original"
+          echo "Verified reference tree: $tree"
+          echo "Published commit: $commit"
