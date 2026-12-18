@@ -1,0 +1,89 @@
+name: Galatea Zero transport and short skill
+on:
+  push:
+    branches: [research/galatea-zero-transport]
+    paths:
+      - '.github/workflows/galatea-zero-transport.yml'
+      - 'research/galatea-zero/*.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  transport:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: harness
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 8f9bc70b944838ec01cff0d28aa8c8bfb648e9ea
+          path: reference
+          persist-credentials: false
+      - name: Verify full reference and loopback transport
+        working-directory: harness/research/galatea-zero
+        env:
+          G0_REFERENCE: ${{ github.workspace }}/reference
+        run: python3 -m unittest -v test_local_ollama_probe test_http_transport
+      - name: Verify reference remained clean
+        if: always()
+        working-directory: reference
+        run: |
+          test "$(git rev-parse HEAD^{tree})" = f68488b5faf2de7eba519e63672273ee74be3afb
+          test -z "$(git status --porcelain)"
+          sha256sum -c SHA256SUMS.txt --quiet
+  real-model-short-skill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: harness
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 8f9bc70b944838ec01cff0d28aa8c8bfb648e9ea
+          path: reference
+          persist-credentials: false
+      - name: Download verified CPU engine and Qwen model
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/zero-engine" evidence
+          curl -fL --retry 2 --max-time 180 https://github.com/ggml-org/llama.cpp/releases/download/b6401/llama-b6401-bin-ubuntu-x64.zip -o "$RUNNER_TEMP/engine.zip"
+          echo "9c3a45e8decb8e2dede782a04e548e9de87e3a88f76804f98784ac8717d3658e  $RUNNER_TEMP/engine.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/engine.zip" -d "$RUNNER_TEMP/zero-engine"
+          curl -fL --retry 2 --max-time 300 https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q8_0.gguf -o "$RUNNER_TEMP/model.gguf"
+          echo "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031  $RUNNER_TEMP/model.gguf" | sha256sum -c -
+          server="$(find "$RUNNER_TEMP/zero-engine" -name llama-server -type f | head -1)"
+          test -n "$server"
+          chmod +x "$server"
+          echo "SERVER=$server" >> "$GITHUB_ENV"
+      - name: Real model short-context skill and state refresh
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LD_LIBRARY_PATH="$(dirname "$SERVER"):${LD_LIBRARY_PATH:-}"
+          "$SERVER" -m "$RUNNER_TEMP/model.gguf" --jinja -c 4096 -np 1 -t 4 -ngl 0 --host 127.0.0.1 --port 8080 --no-context-shift > evidence/server.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; tail -35 evidence/server.log || true' EXIT
+          for i in $(seq 1 90); do
+            if curl -fsS http://127.0.0.1:8080/health >/dev/null; then break; fi
+            kill -0 "$pid" || { tail -60 evidence/server.log; exit 1; }
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:8080/health
+          python3 harness/research/galatea-zero/short_skill_probe.py --reference reference --out evidence/report.json
+      - name: Verify reference remained clean
+        if: always()
+        working-directory: reference
+        run: |
+          test "$(git rev-parse HEAD^{tree})" = f68488b5faf2de7eba519e63672273ee74be3afb
+          test -z "$(git status --porcelain)"
+          sha256sum -c SHA256SUMS.txt --quiet
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: galatea-zero-short-skill-evidence
+          path: evidence/
