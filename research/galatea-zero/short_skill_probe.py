@@ -16,6 +16,7 @@ import local_ollama_probe as baseline
 parser = argparse.ArgumentParser()
 parser.add_argument("--reference", required=True, type=Path)
 parser.add_argument("--out", required=True, type=Path)
+parser.add_argument("--max-tokens", type=int, default=1024, choices=(256, 1024))
 args = parser.parse_args()
 ref = args.reference.resolve()
 out = args.out.resolve()
@@ -36,7 +37,7 @@ report = {"test_type": "real model short-context reference skill diagnostic",
           "skill_sha256": hashlib.sha256(skill).hexdigest(),
           "skill_bytes": len(skill), "model": "Qwen3-0.6B-Q8_0",
           "engine": "llama.cpp b6401", "context": 4096,
-          "synthetic_only": True, "cases": []}
+          "synthetic_only": True, "max_completion_tokens": args.max_tokens, "cases": []}
 out.parent.mkdir(parents=True, exist_ok=True)
 
 
@@ -50,7 +51,7 @@ def request(messages):
     payload = {"model": report["model"], "messages": messages,
                "tools": [baseline.tool_schema()], "tool_choice": "auto",
                "parallel_tool_calls": False, "temperature": 0.2, "top_p": 0.8,
-               "max_tokens": 256, "seed": 42, "cache_prompt": True}
+               "max_tokens": args.max_tokens, "seed": 42, "cache_prompt": True}
     req = urllib.request.Request(
         "http://127.0.0.1:8080/v1/chat/completions",
         data=json.dumps(payload).encode(),
@@ -97,7 +98,8 @@ def run_case(name, messages, question, expected_sequences, marker):
         save()
         print(json.dumps({"case": name, "passed": row["passed"],
                           "calls": row["calls"], "error": row.get("error"),
-                          "final": row.get("final")}), flush=True)
+                          "final": row.get("final"),
+                          "finish_reasons": [r["metrics"]["finish_reason"] for r in row["responses"]]}), flush=True)
     return row["passed"]
 
 
