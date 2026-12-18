@@ -68,7 +68,7 @@ jobs:
               identity_path: "# Identity\nName: Galatea Zero test fixture\nVerification marker: " + marker + "\n",
           }
           tool = {"type":"function","function":{"name":"read","description":"Read the exact content of a permitted file by path. The Linux test workspace is /home/hatch. Permitted paths are /home/hatch/IDENTITY.md and /opt/muse/skills/self-awareness/SKILL.md. Use the precise path requested.","parameters":{"type":"object","properties":{"path":{"type":"string","enum":[identity_path,skill_path]}},"required":["path"],"additionalProperties":False}}}
-          report = {"reference_commit":"8f9bc70b944838ec01cff0d28aa8c8bfb648e9ea","system_prompt_sha256":hashlib.sha256(prompt_bytes).hexdigest(),"system_prompt_bytes":len(prompt_bytes),"model":"Qwen3-0.6B-Q8_0","engine":"llama.cpp b6401","context":32768,"synthetic_only":True,"attempt":3,"request_timeout_seconds":1800,"flash_attention":true,"batch":512,"ubatch":256,"thinking":false,"first_attempt_prompt_tokens":15526,"first_attempt_prefill_at_timeout":8195,"tests":[]}
+          report = {"reference_commit":"8f9bc70b944838ec01cff0d28aa8c8bfb648e9ea","system_prompt_sha256":hashlib.sha256(prompt_bytes).hexdigest(),"system_prompt_bytes":len(prompt_bytes),"model":"Qwen3-0.6B-Q8_0","engine":"llama.cpp b6401","context":32768,"synthetic_only":True,"attempt":3,"request_timeout_seconds":1800,"flash_attention":True,"batch":512,"ubatch":256,"thinking":False,"first_attempt_prompt_tokens":15526,"first_attempt_prefill_at_timeout":8195,"tests":[]}
           def save():
               (out/"report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False))
           def request(messages, tools):
