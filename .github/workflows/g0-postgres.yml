@@ -1,0 +1,93 @@
+name: Galatea Zero PostgreSQL recovery
+on:
+  push:
+    branches: [research/galatea-zero-smoke]
+    paths: [.github/workflows/g0-postgres.yml]
+permissions:
+  contents: read
+jobs:
+  recovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 8f9bc70b944838ec01cff0d28aa8c8bfb648e9ea
+          persist-credentials: false
+      - name: Exercise synthetic delivery across a database restart
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^{tree})" = f68488b5faf2de7eba519e63672273ee74be3afb
+          sha256sum --quiet -c SHA256SUMS.txt
+          # Test projections of three documented tables. No proprietary migrations.
+          for table in agent.message_mailbox agent.runtime_restart_checkpoints chat.message_bindings; do
+            test -s "skills/muse_db/references/tables/$table.md"
+          done
+          docker run -d --name g0 --network none -e POSTGRES_PASSWORD="$(openssl rand -hex 20)" postgres:16
+          trap 'docker rm -f g0 >/dev/null' EXIT
+          ready() {
+            for i in {1..60}; do
+              if docker exec g0 pg_isready -h 127.0.0.1 -U postgres >/dev/null; then return; fi
+              sleep 1
+            done
+            docker logs g0
+            exit 1
+          }
+          sql() { docker exec -i g0 psql -X -U postgres -Atq -v ON_ERROR_STOP=1 "$@"; }
+          ready
+          token=$(openssl rand -hex 16)
+          sql -v token="$token" <<'SQL'
+          CREATE SCHEMA agent;
+          CREATE SCHEMA chat;
+          CREATE TABLE agent.message_mailbox(
+            submission_id text primary key, agent_id text not null, conversation_epoch bigint not null,
+            accepted_ordinal bigint not null, routing_scope text not null, state text not null,
+            submission_json text not null, unique(agent_id,conversation_epoch,accepted_ordinal));
+          CREATE TABLE agent.runtime_restart_checkpoints(agent_id text primary key, mode text not null, payload_json text);
+          CREATE TABLE chat.message_bindings(binding_id bigserial primary key, chat_id text, binding_epoch bigint,
+            transport text, transport_message_id text, jarvis_message_id text not null,
+            unique(chat_id,binding_epoch,transport,transport_message_id));
+          CREATE TABLE test_inbox(chat_id text, msg text, body text, primary key(chat_id,msg));
+          BEGIN;
+          INSERT INTO agent.message_mailbox VALUES
+            ('later','a',1,2,'other','queued','{}'),
+            ('first','a',1,1,'target','queued',json_build_object('body', :'token'::text)::text);
+          INSERT INTO agent.runtime_restart_checkpoints
+            SELECT agent_id,'pending',json_build_object('id',submission_id)::text
+            FROM agent.message_mailbox WHERE state='queued' ORDER BY accepted_ordinal LIMIT 1;
+          COMMIT;
+          CREATE FUNCTION resume_delivery() RETURNS void LANGUAGE plpgsql AS $$
+          DECLARE item agent.message_mailbox%rowtype;
+          BEGIN
+            SELECT m.* INTO item FROM agent.message_mailbox m
+              JOIN agent.runtime_restart_checkpoints c USING(agent_id)
+              WHERE m.submission_id=c.payload_json::json->>'id' AND m.state='queued'
+              FOR UPDATE OF m;
+            IF NOT FOUND THEN RETURN; END IF;
+            INSERT INTO chat.message_bindings(chat_id,binding_epoch,transport,transport_message_id,jarvis_message_id)
+              VALUES(item.routing_scope,item.conversation_epoch,'fixture',item.submission_id,item.submission_id);
+            INSERT INTO test_inbox VALUES(item.routing_scope,item.submission_id,item.submission_json::json->>'body');
+            UPDATE agent.message_mailbox SET state='delivered' WHERE submission_id=item.submission_id;
+            DELETE FROM agent.runtime_restart_checkpoints WHERE agent_id=item.agent_id;
+          END $$;
+          BEGIN;
+          SELECT resume_delivery();
+          ROLLBACK;
+          SQL
+          docker restart g0
+          ready
+          test "$(sql -c "select count(*) from test_inbox")" = 0
+          test "$(sql -c "select count(*) from chat.message_bindings")" = 0
+          test "$(sql -c "select count(*) from agent.message_mailbox where state='queued'")" = 2
+          echo 'PASS rollback and persisted queue'
+          sql -c 'select resume_delivery()' &
+          peer=$!
+          sql -c 'select resume_delivery()'
+          wait "$peer"
+          sql -c 'select resume_delivery()'
+          test "$(sql -c "select chat_id||':'||msg||':'||body from test_inbox")" = "target:first:$token"
+          test "$(sql -c "select chat_id||':'||jarvis_message_id from chat.message_bindings")" = target:first
+          test "$(sql -c "select submission_id from agent.message_mailbox where state='queued'")" = later
+          test "$(sql -c "select count(*) from agent.runtime_restart_checkpoints")" = 0
+          test -z "$(git status --porcelain)"
+          echo 'PASS restart, ordering, routing, payload, concurrent retry, replay and clean reference'
