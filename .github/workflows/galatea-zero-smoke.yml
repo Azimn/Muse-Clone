@@ -9,7 +9,7 @@ permissions:
 jobs:
   smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -43,8 +43,10 @@ jobs:
           set -euo pipefail
           mkdir -p evidence
           export LD_LIBRARY_PATH="$(dirname "$SERVER"):${LD_LIBRARY_PATH:-}"
-          "$SERVER" -m "$RUNNER_TEMP/model.gguf" --jinja -c 32768 -np 1 -t 4 -ngl 0 --host 127.0.0.1 --port 8080 --no-context-shift > evidence/server.log 2>&1 &
+          "$SERVER" -m "$RUNNER_TEMP/model.gguf" --jinja -c 32768 -np 1 -t 4 -tb 4 -fa on -b 512 -ub 256 -ngl 0 --host 127.0.0.1 --port 8080 --no-context-shift > evidence/server.log 2>&1 &
           pid=$!
+          nproc
+          lscpu | head -25
           trap 'kill "$pid" 2>/dev/null || true; tail -35 evidence/server.log || true' EXIT
           for i in $(seq 1 90); do
             if curl -fsS http://127.0.0.1:8080/health >/dev/null; then break; fi
@@ -66,19 +68,21 @@ jobs:
               identity_path: "# Identity\nName: Galatea Zero test fixture\nVerification marker: " + marker + "\n",
           }
           tool = {"type":"function","function":{"name":"read","description":"Read the exact content of a permitted file by path. The Linux test workspace is /home/hatch. Permitted paths are /home/hatch/IDENTITY.md and /opt/muse/skills/self-awareness/SKILL.md. Use the precise path requested.","parameters":{"type":"object","properties":{"path":{"type":"string","enum":[identity_path,skill_path]}},"required":["path"],"additionalProperties":False}}}
-          report = {"reference_commit":"8f9bc70b944838ec01cff0d28aa8c8bfb648e9ea","system_prompt_sha256":hashlib.sha256(prompt_bytes).hexdigest(),"system_prompt_bytes":len(prompt_bytes),"model":"Qwen3-0.6B-Q8_0","engine":"llama.cpp b6401","context":32768,"synthetic_only":True,"attempt":2,"request_timeout_seconds":1200,"first_attempt_prompt_tokens":15526,"first_attempt_prefill_at_timeout":8195,"tests":[]}
+          report = {"reference_commit":"8f9bc70b944838ec01cff0d28aa8c8bfb648e9ea","system_prompt_sha256":hashlib.sha256(prompt_bytes).hexdigest(),"system_prompt_bytes":len(prompt_bytes),"model":"Qwen3-0.6B-Q8_0","engine":"llama.cpp b6401","context":32768,"synthetic_only":True,"attempt":3,"request_timeout_seconds":1800,"flash_attention":true,"batch":512,"ubatch":256,"thinking":false,"first_attempt_prompt_tokens":15526,"first_attempt_prefill_at_timeout":8195,"tests":[]}
           def save():
               (out/"report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False))
           def request(messages, tools):
-              payload = {"model":"Qwen3-0.6B-Q8_0","messages":messages,"temperature":0.2,"top_p":0.8,"max_tokens":256,"seed":42,"cache_prompt":True}
+              payload = {"model":"Qwen3-0.6B-Q8_0","messages":messages,"temperature":0.2,"top_p":0.8,"max_tokens":256,"seed":42,"cache_prompt":True,"chat_template_kwargs":{"enable_thinking":False}}
               if tools:
                   payload.update(tools=[tool],tool_choice="auto",parallel_tool_calls=False)
               req=urllib.request.Request("http://127.0.0.1:8080/v1/chat/completions",data=json.dumps(payload).encode(),headers={"Content-Type":"application/json"})
-              with urllib.request.urlopen(req,timeout=1200) as response:
+              with urllib.request.urlopen(req,timeout=1800) as response:
                   return json.load(response)
           def run_case(name, system, question, expected_paths, followup=None):
               row={"case":name,"calls":[],"responses":[],"passed":False}
               report["tests"].append(row)
+              save()
+              print("Starting "+name,flush=True)
               messages=[{"role":"system","content":system},{"role":"user","content":question+" /no_think"}]
               try:
                   for turn in range(6):
@@ -93,11 +97,14 @@ jobs:
                           row["final"]=answer
                           row["passed"]=[c.get("path") for c in row["calls"] if c.get("allowed")] == expected_paths and all(c.get("allowed") for c in row["calls"]) and marker in answer
                           if followup and row["passed"]:
+                              row["first_exchange_passed"]=True
+                              row["passed"]=False
+                              save()
                               messages.extend([{"role":"assistant","content":answer},{"role":"user","content":followup+" /no_think"}])
                               result=request(messages,True)
                               second=result["choices"][0]["message"]
                               row["followup"]={"message":second,"usage":result.get("usage")}
-                              row["passed"]=marker in (second.get("content") or "")
+                              row["passed"]=not second.get("tool_calls") and marker in (second.get("content") or "")
                           break
                       messages.append({k:v for k,v in msg.items() if k in ("role","content","tool_calls")})
                       for call in calls:
@@ -112,6 +119,7 @@ jobs:
                           messages.append({"role":"tool","tool_call_id":call["id"],"content":result_text})
                       save()
               except Exception as e:
+                  row["passed"]=False
                   row["error"]=repr(e)
               finally:
                   save()
@@ -130,5 +138,5 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: galatea-zero-retry-evidence
+          name: galatea-zero-optimized-prefill-evidence
           path: evidence/
