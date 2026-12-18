@@ -1,0 +1,52 @@
+name: Galatea Eats resource physiology pilot
+on:
+  push:
+    branches: [research/galatea-eats]
+    paths: ['.github/workflows/galatea-eats-physiology.yml', 'research/galatea-eats-physiology/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pilot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout: research/galatea-eats-physiology
+      - name: Test local receipt ledger
+        run: python3 -m unittest discover -s research/galatea-eats-physiology -v
+      - name: Download verified CPU engine and Qwen model
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/zero-engine" evidence
+          curl -fL --retry 2 --max-time 180 https://github.com/ggml-org/llama.cpp/releases/download/b6401/llama-b6401-bin-ubuntu-x64.zip -o "$RUNNER_TEMP/engine.zip"
+          echo "9c3a45e8decb8e2dede782a04e548e9de87e3a88f76804f98784ac8717d3658e  $RUNNER_TEMP/engine.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/engine.zip" -d "$RUNNER_TEMP/zero-engine"
+          curl -fL --retry 2 --max-time 300 https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q8_0.gguf -o "$RUNNER_TEMP/model.gguf"
+          echo "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031  $RUNNER_TEMP/model.gguf" | sha256sum -c -
+          server="$(find "$RUNNER_TEMP/zero-engine" -name llama-server -type f | head -1)"
+          test -n "$server"
+          chmod +x "$server"
+          echo "SERVER=$server" >> "$GITHUB_ENV"
+      - name: Run matched offline allocation experiment
+        run: |
+          set -euo pipefail
+          export LD_LIBRARY_PATH="$(dirname "$SERVER"):${LD_LIBRARY_PATH:-}"
+          "$SERVER" -m "$RUNNER_TEMP/model.gguf" --jinja -c 8192 -np 1 -t 4 -ngl 0 --host 127.0.0.1 --port 8080 --no-context-shift > evidence/server.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in {1..60}; do
+            if curl -fsS http://127.0.0.1:8080/health >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8080/health
+          python3 research/galatea-eats-physiology/budget_probe.py --out evidence/physiology.json | tee evidence/pilot.log
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: galatea-eats-physiology-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
