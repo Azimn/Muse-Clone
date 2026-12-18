@@ -1,0 +1,47 @@
+name: Galatea Zero deterministic persistence
+on:
+  push:
+    branches: [research/galatea-zero-persistence]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  deterministic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 8f9bc70b944838ec01cff0d28aa8c8bfb648e9ea
+          path: reference
+          persist-credentials: false
+      - name: Verify original reference
+        run: |
+          cd reference
+          test "$(git rev-parse HEAD^{tree})" = f68488b5faf2de7eba519e63672273ee74be3afb
+          test "$(git ls-files | wc -l)" -eq 1625
+          sha256sum -c SHA256SUMS.txt --quiet
+          test -z "$(git status --porcelain)"
+      - name: Run deterministic checks and verdict regression tests
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          for trial in 1 2 3; do
+            python3 research/galatea-zero/persistence_probe.py --out "evidence/persistence-${trial}.json"
+          done
+          python3 -m unittest discover -s research/galatea-zero -v
+      - name: Verify reference remains unchanged
+        if: always()
+        run: |
+          cd reference
+          test "$(git rev-parse HEAD^{tree})" = f68488b5faf2de7eba519e63672273ee74be3afb
+          sha256sum -c SHA256SUMS.txt --quiet
+          test -z "$(git status --porcelain)"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: galatea-zero-persistence-evidence
+          path: evidence/

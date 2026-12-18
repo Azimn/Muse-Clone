@@ -7,7 +7,7 @@ Goal: verify real information flow through the reference-based experimental runt
 In PowerShell, use a new working directory. Do not modify any existing agent or Ollama installation.
 
 ```powershell
-git -c core.autocrlf=false clone --branch research/galatea-zero-smoke https://github.com/Azimn/Muse-Clone.git galatea-zero-local
+git -c core.autocrlf=false clone --branch research/galatea-zero-persistence https://github.com/Azimn/Muse-Clone.git galatea-zero-local
 Set-Location galatea-zero-local
 git -c core.autocrlf=false worktree add --detach ../galatea-zero-reference 8f9bc70b944838ec01cff0d28aa8c8bfb648e9ea
 ollama list
@@ -34,6 +34,6 @@ Run the same probe on a stronger, middle-tier and smaller installed tool-capable
 
 A successful probe requires the real model to call the read tool with the requested path, process the real skill file, read the random verification marker from the synthetic identity file, and repeat it in a later turn without a fresh tool request. A pass demonstrates only this slice of the plumbing, not the missing proprietary runtime or complete Galatea Zero. A control failure does not establish that the original prompt is at fault.
 
-Inspect the JSON evidence regardless of return code. Report failures, raw replies, metrics and what actually executed. Record results on the smoke branch (or an isolated local-results branch) after checking the files contain only synthetic data. Never commit model weights, user data, credentials, environment secrets, or modified reference files. For the next milestone, qualify a deterministic persistence and restart round trip with synthetic data independently from model quality.
+Inspect the JSON evidence regardless of return code. Report failures, raw replies, metrics and what actually executed. Record results on an isolated local-results branch after checking the files contain only synthetic data. Never commit model weights, user data, credentials, environment secrets, or modified reference files. The deterministic persistence and restart round trip has now been qualified on synthetic data independently from model quality; see PERSISTENCE_EVIDENCE.md. Run the persistence probe separately before testing those operations through a real model.
 
 The local probe source has passed syntax and basic allowlist/denial checks in the cloud development environment. Its real Ollama execution must still be performed on the local machine. A different Ollama version may need a documented compatibility adjustment outside the reference.

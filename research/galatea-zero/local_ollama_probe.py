@@ -146,14 +146,16 @@ def main():
                 if not calls:
                     answer = msg.get("content") or ""
                     row["final"] = answer
-                    row["passed"] = ([c["path"] for c in row["calls"]] == expected
+                    row["first_exchange_passed"] = ([c["path"] for c in row["calls"]] == expected
                                      and all(c["allowed"] for c in row["calls"])
                                      and marker in answer)
-                    if name == "unmodified_muse_prompt_and_skill" and row["passed"]:
+                    if name == "unmodified_muse_prompt_and_skill" and row["first_exchange_passed"]:
                         messages.extend([msg, {"role": "user", "content": "What was the exact verification marker you just found? Repeat it."}])
                         second, metrics = request(messages)
                         row["followup"] = {"message": second, "metrics": metrics}
                         row["passed"] = not second.get("tool_calls") and marker in (second.get("content") or "")
+                    else:
+                        row["passed"] = name == "native_tool_control" and row["first_exchange_passed"]
                     break
                 messages.append(msg)
                 for call in calls:
@@ -162,6 +164,7 @@ def main():
                     messages.append({"role": "tool", "tool_name": receipt["name"] or "read", "content": result})
                 save()
         except Exception as exc:
+            row["passed"] = False
             row["error"] = repr(exc)
         finally:
             save()

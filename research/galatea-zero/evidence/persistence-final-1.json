@@ -1,0 +1,213 @@
+{
+  "synthetic_only": true,
+  "backend": "Markdown file via Python standard library",
+  "reference_commit": "8f9bc70b944838ec01cff0d28aa8c8bfb648e9ea",
+  "reference_contract": [
+    "system_prompt.md:Memory",
+    "docs/self_improvement.md:Memory upkeep"
+  ],
+  "model_executed": false,
+  "parent_pid": 6,
+  "checks": [
+    {
+      "name": "missing before save",
+      "passed": true,
+      "receipt": {
+        "request": {
+          "op": "read",
+          "key": "project_marker"
+        },
+        "returncode": 0,
+        "response": {
+          "pid": 7,
+          "status": "missing",
+          "value": null
+        }
+      }
+    },
+    {
+      "name": "save acknowledged only after disk readback",
+      "passed": true,
+      "receipt": {
+        "request": {
+          "op": "save",
+          "key": "project_marker",
+          "value": "ZERO-8a77ecb92753292e434788a5"
+        },
+        "returncode": 0,
+        "response": {
+          "pid": 8,
+          "status": "saved",
+          "sha256": "758ed5fc06dca53705c19e9b5cedfdd59b3bdef443709ff710df2191cf0aec61"
+        }
+      }
+    },
+    {
+      "name": "fresh process retrieves saved value",
+      "passed": true,
+      "receipt": {
+        "request": {
+          "op": "read",
+          "key": "project_marker"
+        },
+        "returncode": 0,
+        "response": {
+          "pid": 9,
+          "status": "found",
+          "value": "ZERO-8a77ecb92753292e434788a5"
+        }
+      }
+    },
+    {
+      "name": "unrelated save acknowledged",
+      "passed": true,
+      "receipt": {
+        "request": {
+          "op": "save",
+          "key": "unrelated_preference",
+          "value": "ZERO-caa964ee1740f0665bb6b947"
+        },
+        "returncode": 0,
+        "response": {
+          "pid": 10,
+          "status": "saved",
+          "sha256": "c35ee12e2bc3e2b3caac01381da98124eb0ee0514328b9ad22b88bc1a5dd3089"
+        }
+      }
+    },
+    {
+      "name": "correction committed",
+      "passed": true,
+      "receipt": {
+        "request": {
+          "op": "save",
+          "key": "project_marker",
+          "value": "ZERO-e177e5bfeb86d2b7ccc1a8ad"
+        },
+        "returncode": 0,
+        "response": {
+          "pid": 11,
+          "status": "saved",
+          "sha256": "7e159156d4199e673d90a42c574ce056917b6f4e334a671c5d78c3b8d2f7d0ff"
+        }
+      }
+    },
+    {
+      "name": "restart returns correction, not superseded value",
+      "passed": true,
+      "receipt": {
+        "request": {
+          "op": "read",
+          "key": "project_marker"
+        },
+        "returncode": 0,
+        "response": {
+          "pid": 12,
+          "status": "found",
+          "value": "ZERO-e177e5bfeb86d2b7ccc1a8ad"
+        }
+      }
+    },
+    {
+      "name": "correction preserves unrelated entry",
+      "passed": true,
+      "receipt": {
+        "request": {
+          "op": "read",
+          "key": "unrelated_preference"
+        },
+        "returncode": 0,
+        "response": {
+          "pid": 13,
+          "status": "found",
+          "value": "ZERO-caa964ee1740f0665bb6b947"
+        }
+      }
+    },
+    {
+      "name": "separate fixture has no saved value",
+      "passed": true,
+      "receipt": {
+        "request": {
+          "op": "read",
+          "key": "project_marker"
+        },
+        "returncode": 0,
+        "response": {
+          "pid": 14,
+          "status": "missing",
+          "value": null
+        }
+      }
+    },
+    {
+      "name": "invalid mutation denied without disk change",
+      "passed": true,
+      "receipt": {
+        "request": {
+          "op": "save",
+          "key": "outside_fixture",
+          "value": "ZERO-c9b30b8eacd5c1ae4066b26a"
+        },
+        "returncode": 1,
+        "response": {
+          "status": "error",
+          "error": "RuntimeError",
+          "pid": 15
+        }
+      }
+    },
+    {
+      "name": "injected atomic replacement failure preserves previous data",
+      "passed": true,
+      "receipt": {
+        "request": {
+          "op": "save",
+          "key": "project_marker",
+          "value": "ZERO-f715ff8eb576dc68191c3b45",
+          "inject_replace_error": true
+        },
+        "returncode": 1,
+        "response": {
+          "status": "error",
+          "error": "OSError",
+          "pid": 16
+        }
+      }
+    },
+    {
+      "name": "filesystem failure cannot acknowledge save",
+      "passed": true,
+      "receipt": {
+        "request": {
+          "op": "save",
+          "key": "project_marker",
+          "value": "ZERO-a21f88b675dea005590cf3fb"
+        },
+        "returncode": 1,
+        "response": {
+          "status": "error",
+          "error": "IsADirectoryError",
+          "pid": 17
+        }
+      }
+    },
+    {
+      "name": "malformed file fails closed",
+      "passed": true,
+      "receipt": {
+        "request": {
+          "op": "read",
+          "key": "project_marker"
+        },
+        "returncode": 1,
+        "response": {
+          "status": "error",
+          "error": "RuntimeError",
+          "pid": 18
+        }
+      }
+    }
+  ],
+  "passed": true
+}
