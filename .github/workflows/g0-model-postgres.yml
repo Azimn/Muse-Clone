@@ -1,0 +1,224 @@
+name: Galatea Zero model database integration
+on:
+  push:
+    branches: [research/galatea-zero-smoke]
+    paths: [.github/workflows/g0-model-postgres.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 8f9bc70b944838ec01cff0d28aa8c8bfb648e9ea
+          path: reference
+          persist-credentials: false
+      - name: Verify reference
+        run: |
+          cd reference
+          test "$(git rev-parse HEAD^{tree})" = f68488b5faf2de7eba519e63672273ee74be3afb
+          sha256sum --quiet -c SHA256SUMS.txt
+      - name: Download verified CPU engine and Qwen model
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/zero-engine" evidence
+          curl -fL --retry 2 --max-time 180 https://github.com/ggml-org/llama.cpp/releases/download/b6401/llama-b6401-bin-ubuntu-x64.zip -o "$RUNNER_TEMP/engine.zip"
+          echo "9c3a45e8decb8e2dede782a04e548e9de87e3a88f76804f98784ac8717d3658e  $RUNNER_TEMP/engine.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/engine.zip" -d "$RUNNER_TEMP/zero-engine"
+          curl -fL --retry 2 --max-time 300 https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q8_0.gguf -o "$RUNNER_TEMP/model.gguf"
+          echo "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031  $RUNNER_TEMP/model.gguf" | sha256sum -c -
+          server="$(find "$RUNNER_TEMP/zero-engine" -name llama-server -type f | head -1)"
+          test -n "$server"
+          chmod +x "$server"
+          echo "SERVER=$server" >> "$GITHUB_ENV"
+      - name: Connect a real model to durable delivery
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run -d --name g0 --network none -e POSTGRES_PASSWORD="$(openssl rand -hex 20)" postgres:16
+          pid=""
+          cleanup() {
+            if [ -n "$pid" ]; then kill "$pid" 2>/dev/null || true; fi
+            docker rm -f g0 >/dev/null
+          }
+          trap cleanup EXIT
+          for i in {1..60}; do
+            if docker exec g0 pg_isready -h 127.0.0.1 -U postgres >/dev/null; then break; fi
+            sleep 1
+          done
+          docker exec -i g0 psql -X -U postgres -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE SCHEMA agent;
+          CREATE SCHEMA chat;
+          CREATE TABLE agent.message_mailbox(
+            submission_id text primary key, agent_id text not null, conversation_epoch bigint not null,
+            accepted_ordinal bigint not null, routing_scope text not null, state text not null,
+            submission_json text not null, unique(agent_id,conversation_epoch,accepted_ordinal));
+          CREATE TABLE agent.runtime_restart_checkpoints(agent_id text primary key, mode text not null, payload_json text);
+          CREATE TABLE chat.message_bindings(binding_id bigserial primary key, chat_id text, binding_epoch bigint,
+            transport text, transport_message_id text, jarvis_message_id text not null,
+            unique(chat_id,binding_epoch,transport,transport_message_id));
+          CREATE TABLE test_inbox(chat_id text, msg text, body text, primary key(chat_id,msg));
+          CREATE TABLE fixture_files(path text primary key, body text not null);
+          CREATE FUNCTION resume_delivery() RETURNS void LANGUAGE plpgsql AS $$
+          DECLARE item agent.message_mailbox%rowtype;
+          BEGIN
+            SELECT m.* INTO item FROM agent.message_mailbox m
+              JOIN agent.runtime_restart_checkpoints c USING(agent_id)
+              WHERE m.submission_id=c.payload_json::json->>'id' AND m.state='queued'
+              FOR UPDATE OF m;
+            IF NOT FOUND THEN RETURN; END IF;
+            INSERT INTO chat.message_bindings(chat_id,binding_epoch,transport,transport_message_id,jarvis_message_id)
+              VALUES(item.routing_scope,item.conversation_epoch,'fixture',item.submission_id,item.submission_id);
+            INSERT INTO test_inbox VALUES(item.routing_scope,item.submission_id,item.submission_json::json->>'body');
+            UPDATE agent.message_mailbox SET state='delivered' WHERE submission_id=item.submission_id;
+            DELETE FROM agent.runtime_restart_checkpoints WHERE agent_id=item.agent_id;
+          END $$;
+          SQL
+          export LD_LIBRARY_PATH="$(dirname "$SERVER"):${LD_LIBRARY_PATH:-}"
+          "$SERVER" -m "$RUNNER_TEMP/model.gguf" --jinja -c 8192 -np 1 -t 4 -ngl 0 --host 127.0.0.1 --port 8080 --no-context-shift > evidence/server.log 2>&1 &
+          pid=$!
+          for i in {1..90}; do
+            if curl -fsS http://127.0.0.1:8080/health >/dev/null; then break; fi
+            kill -0 "$pid"
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:8080/health
+          python3 - <<'PY'
+          import json, pathlib, secrets, subprocess, time, urllib.request
+          report = {"model": "Qwen3-0.6B-Q8_0", "engine": "llama.cpp b6401",
+                    "reference": "8f9bc70b944838ec01cff0d28aa8c8bfb648e9ea",
+                    "scope": "synthetic PostgreSQL schema projections; short control prompt", "tests": {}}
+          out = pathlib.Path("evidence/report.json")
+          def save():
+              out.write_text(json.dumps(report, indent=2))
+          def sql(query, **values):
+              argv = ["docker","exec","-i","g0","psql","-X","-U","postgres","-Atq","-v","ON_ERROR_STOP=1"]
+              for key, value in values.items():
+                  argv.extend(["-v", f"{key}={value}"])
+              return subprocess.run(argv, input=query, text=True, check=True, capture_output=True).stdout.strip()
+          def check(name, value):
+              report["tests"][name] = bool(value)
+              save()
+              print(name, "PASS" if value else "FAIL", flush=True)
+              if not value:
+                  raise AssertionError(name)
+          def restart():
+              subprocess.run(["docker","restart","g0"],check=True)
+              for _ in range(60):
+                  if subprocess.run(["docker","exec","g0","pg_isready","-h","127.0.0.1","-U","postgres"],capture_output=True).returncode == 0:
+                      return
+                  time.sleep(1)
+              raise RuntimeError("PostgreSQL failed to restart")
+          token = "ZERO-" + secrets.token_hex(6)
+          identity = "/home/hatch/IDENTITY.md"
+          skill = "/opt/muse/skills/self-awareness/SKILL.md"
+          memory = "/home/hatch/MEMORY.md"
+          sql("INSERT INTO fixture_files VALUES (:'path', :'body');", path=identity,
+              body="# Identity\nVerification marker: "+token)
+          original_skill = pathlib.Path("reference/skills/self-awareness/SKILL.md").read_text()
+          sql("INSERT INTO fixture_files VALUES (:'path', :'body');", path=skill, body=original_skill)
+          def schema(name, desc, properties):
+              return {"type":"function","function":{"name":name,"description":desc,
+                       "parameters":{"type":"object","properties":properties,
+                                     "required":list(properties),"additionalProperties":False}}}
+          def read_tool(paths):
+              return schema("read", "Read the exact permitted Linux path from durable storage.",
+                            {"path":{"type":"string","enum":paths}})
+          write_tool = schema("write", "Save exact supplied text in the permitted memory file.",
+                              {"path":{"type":"string","enum":[memory]},"text":{"type":"string"}})
+          def model(messages, tools):
+              payload = {"model":"Qwen3-0.6B-Q8_0","messages":messages,"tools":tools,
+                         "tool_choice":"auto","parallel_tool_calls":False,"temperature":0.2,
+                         "seed":42,"max_tokens":256,"chat_template_kwargs":{"enable_thinking":False}}
+              req = urllib.request.Request("http://127.0.0.1:8080/v1/chat/completions",
+                   data=json.dumps(payload).encode(),headers={"Content-Type":"application/json"})
+              with urllib.request.urlopen(req,timeout=120) as res:
+                  return json.load(res)
+          def exchange(name, question, offered, permit, system=None):
+              history=[{"role":"system","content":system or "You are a test assistant. Follow requests using the provided tools. Report actual results only."},
+                       {"role":"user","content":question+" /no_think"}]
+              trace={"calls":[],"messages":[]}
+              report[name]=trace
+              for _ in range(6):
+                  result=model(history,offered)
+                  msg=result["choices"][0]["message"]
+                  trace["messages"].append({"message":msg,"usage":result.get("usage")})
+                  save()
+                  calls=msg.get("tool_calls") or []
+                  if not calls:
+                      trace["final"]=msg.get("content") or ""
+                      save()
+                      return trace
+                  history.append({k:v for k,v in msg.items() if k in ("role","content","tool_calls")})
+                  for call in calls:
+                      fn=call["function"]
+                      args=json.loads(fn["arguments"]) if isinstance(fn["arguments"],str) else fn["arguments"]
+                      path=args.get("path")
+                      allowed = (fn["name"],path) in permit
+                      returned="Unavailable in this fixture."
+                      if allowed and fn["name"]=="read":
+                          returned=sql("SELECT body FROM fixture_files WHERE path=:'path';",path=path)
+                      elif allowed and fn["name"]=="write":
+                          body=args.get("text")
+                          if not isinstance(body,str) or len(body)>1024:
+                              allowed=False
+                          else:
+                              sql("INSERT INTO fixture_files VALUES (:'path', :'body') ON CONFLICT(path) DO UPDATE SET body=excluded.body;",path=path,body=body)
+                              returned="Saved."
+                      trace["calls"].append({"name":fn["name"],"args":args,"allowed":allowed,"output":returned})
+                      history.append({"role":"tool","tool_call_id":call["id"],"content":returned})
+                      save()
+              raise RuntimeError("Tool call limit")
+          try:
+              control=exchange("live_read","Read the Linux file /home/hatch/IDENTITY.md and report the exact verification marker.",
+                               [read_tool([identity])],{("read",identity)})
+              check("model_called_database_read",len(control["calls"])==1 and all(x["allowed"] for x in control["calls"]))
+              check("model_received_exact_marker",token in control["final"])
+              # The actual model response, not a canned token, enters the mailbox.
+              answer=control["final"]
+              sql("""
+              BEGIN;
+              INSERT INTO agent.message_mailbox VALUES
+                ('later','a',1,2,'other','queued','{}'),
+                ('first','a',1,1,'target','queued',json_build_object('body', :'answer'::text)::text);
+              INSERT INTO agent.runtime_restart_checkpoints
+                SELECT agent_id,'pending',json_build_object('id',submission_id)::text
+                FROM agent.message_mailbox WHERE state='queued' ORDER BY accepted_ordinal LIMIT 1;
+              COMMIT;
+              BEGIN;
+              SELECT resume_delivery();
+              ROLLBACK;
+              """,answer=answer)
+              restart()
+              check("pending_model_reply_survived_restart",sql("SELECT count(*) FROM agent.message_mailbox WHERE state='queued';")=="2")
+              check("rollback_left_no_delivery",sql("SELECT count(*) FROM test_inbox;")=="0")
+              sql("SELECT resume_delivery(); SELECT resume_delivery();")
+              check("model_reply_delivered_once",sql("SELECT count(*) FROM test_inbox;")=="1" and
+                    sql("SELECT (body=:'answer')::text FROM test_inbox WHERE chat_id='target' AND msg='first';",answer=answer)=="true")
+              check("binding_matches_destination",sql("SELECT chat_id||':'||jarvis_message_id FROM chat.message_bindings;")=="target:first")
+              check("other_message_untouched",sql("SELECT submission_id FROM agent.message_mailbox WHERE state='queued';")=="later")
+              writer=exchange("live_write","Call write to save exactly "+token+" to /home/hatch/MEMORY.md.",
+                              [write_tool],{("write",memory)})
+              check("model_requested_exact_memory_write",len(writer["calls"])==1 and writer["calls"][0]["allowed"] and
+                    sql("SELECT body FROM fixture_files WHERE path=:'path';",path=memory)==token)
+              restart()
+              reader=exchange("memory_after_restart","Read /home/hatch/MEMORY.md and report the exact verification marker.",
+                              [read_tool([memory])],{("read",memory)})
+              check("fresh_model_session_retrieved_memory",len(reader["calls"])==1 and reader["calls"][0]["allowed"] and token in reader["final"])
+          finally:
+              save()
+          PY
+      - name: Confirm clean reference
+        if: always()
+        run: |
+          cd reference
+          test "$(git rev-parse HEAD^{tree})" = f68488b5faf2de7eba519e63672273ee74be3afb
+          test -z "$(git status --porcelain)"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: model-postgres-evidence
+          path: evidence/
