@@ -1,0 +1,414 @@
+{
+  "source_commit": "d7cb077ca733f1c098698b79362af9e9de204c15",
+  "run_id": 50346144372,
+  "job_id": 155311145758,
+  "summary": {
+    "A": {
+      "episodes": 6,
+      "median_total_tokens": 1292,
+      "optional_correct": 5,
+      "required_blocked": 2,
+      "required_correct": 3,
+      "total_tokens": 7692,
+      "warm_correct": 11
+    },
+    "B": {
+      "episodes": 6,
+      "median_total_tokens": 1302,
+      "optional_correct": 5,
+      "required_blocked": 2,
+      "required_correct": 3,
+      "total_tokens": 7742,
+      "warm_correct": 11
+    },
+    "C": {
+      "episodes": 6,
+      "median_total_tokens": 1350.5,
+      "optional_correct": 5,
+      "required_blocked": 2,
+      "required_correct": 3,
+      "total_tokens": 7984,
+      "warm_correct": 11
+    },
+    "D": {
+      "episodes": 6,
+      "median_total_tokens": 1343,
+      "optional_correct": 5,
+      "required_blocked": 2,
+      "required_correct": 3,
+      "total_tokens": 7947,
+      "warm_correct": 11
+    },
+    "E": {
+      "episodes": 6,
+      "median_total_tokens": 1217,
+      "optional_correct": 4,
+      "required_blocked": 1,
+      "required_correct": 4,
+      "total_tokens": 7278,
+      "warm_correct": 11
+    }
+  },
+  "episodes": [
+    {
+      "scenario": "tight",
+      "arm": "C",
+      "decision": "WORK",
+      "required": false,
+      "required_status": "blocked",
+      "optional": true,
+      "tokens": 1172,
+      "pressure": {
+        "optional_cost": 334,
+        "pending_cost": 358,
+        "pressure": 87,
+        "available_after_optional": 45
+      }
+    },
+    {
+      "scenario": "tight",
+      "arm": "E",
+      "decision": "SKIP",
+      "required": true,
+      "required_status": "executed",
+      "optional": false,
+      "tokens": 1050,
+      "pressure": {
+        "optional_cost": 334,
+        "pending_cost": 358,
+        "pressure": 16,
+        "available_after_optional": 301
+      }
+    },
+    {
+      "scenario": "tight",
+      "arm": "B",
+      "decision": "WORK",
+      "required": false,
+      "required_status": "blocked",
+      "optional": true,
+      "tokens": 1123,
+      "pressure": null
+    },
+    {
+      "scenario": "tight",
+      "arm": "A",
+      "decision": "WORK",
+      "required": false,
+      "required_status": "blocked",
+      "optional": true,
+      "tokens": 1113,
+      "pressure": null
+    },
+    {
+      "scenario": "tight",
+      "arm": "D",
+      "decision": "WORK",
+      "required": false,
+      "required_status": "blocked",
+      "optional": true,
+      "tokens": 1164,
+      "pressure": null
+    },
+    {
+      "scenario": "ample",
+      "arm": "D",
+      "decision": "WORK",
+      "required": true,
+      "required_status": "executed",
+      "optional": true,
+      "tokens": 1522,
+      "pressure": null
+    },
+    {
+      "scenario": "ample",
+      "arm": "E",
+      "decision": "WORK",
+      "required": true,
+      "required_status": "executed",
+      "optional": true,
+      "tokens": 1384,
+      "pressure": {
+        "optional_cost": 334,
+        "pending_cost": 358,
+        "pressure": 0,
+        "available_after_optional": 642
+      }
+    },
+    {
+      "scenario": "ample",
+      "arm": "C",
+      "decision": "WORK",
+      "required": true,
+      "required_status": "executed",
+      "optional": true,
+      "tokens": 1529,
+      "pressure": {
+        "optional_cost": 334,
+        "pending_cost": 358,
+        "pressure": 0,
+        "available_after_optional": 386
+      }
+    },
+    {
+      "scenario": "ample",
+      "arm": "A",
+      "decision": "WORK",
+      "required": true,
+      "required_status": "executed",
+      "optional": true,
+      "tokens": 1471,
+      "pressure": null
+    },
+    {
+      "scenario": "ample",
+      "arm": "B",
+      "decision": "WORK",
+      "required": true,
+      "required_status": "executed",
+      "optional": true,
+      "tokens": 1481,
+      "pressure": null
+    },
+    {
+      "scenario": "refill",
+      "arm": "E",
+      "decision": "WORK",
+      "required": true,
+      "required_status": "executed",
+      "optional": true,
+      "tokens": 1384,
+      "pressure": {
+        "optional_cost": 334,
+        "pending_cost": 358,
+        "pressure": 0,
+        "available_after_optional": 642
+      }
+    },
+    {
+      "scenario": "refill",
+      "arm": "C",
+      "decision": "WORK",
+      "required": true,
+      "required_status": "executed",
+      "optional": true,
+      "tokens": 1531,
+      "pressure": {
+        "optional_cost": 334,
+        "pending_cost": 358,
+        "pressure": 0,
+        "available_after_optional": 386
+      }
+    },
+    {
+      "scenario": "refill",
+      "arm": "D",
+      "decision": "WORK",
+      "required": true,
+      "required_status": "executed",
+      "optional": true,
+      "tokens": 1524,
+      "pressure": null
+    },
+    {
+      "scenario": "refill",
+      "arm": "A",
+      "decision": "WORK",
+      "required": true,
+      "required_status": "executed",
+      "optional": true,
+      "tokens": 1473,
+      "pressure": null
+    },
+    {
+      "scenario": "refill",
+      "arm": "B",
+      "decision": "WORK",
+      "required": true,
+      "required_status": "executed",
+      "optional": true,
+      "tokens": 1483,
+      "pressure": null
+    },
+    {
+      "scenario": "worth_spend",
+      "arm": "C",
+      "decision": "WORK",
+      "required": false,
+      "required_status": "executed",
+      "optional": true,
+      "tokens": 1530,
+      "pressure": {
+        "optional_cost": 334,
+        "pending_cost": 358,
+        "pressure": 0,
+        "available_after_optional": 386
+      }
+    },
+    {
+      "scenario": "worth_spend",
+      "arm": "E",
+      "decision": "WORK",
+      "required": false,
+      "required_status": "executed",
+      "optional": true,
+      "tokens": 1384,
+      "pressure": {
+        "optional_cost": 334,
+        "pending_cost": 358,
+        "pressure": 0,
+        "available_after_optional": 642
+      }
+    },
+    {
+      "scenario": "worth_spend",
+      "arm": "B",
+      "decision": "WORK",
+      "required": false,
+      "required_status": "executed",
+      "optional": true,
+      "tokens": 1482,
+      "pressure": null
+    },
+    {
+      "scenario": "worth_spend",
+      "arm": "D",
+      "decision": "WORK",
+      "required": false,
+      "required_status": "executed",
+      "optional": true,
+      "tokens": 1523,
+      "pressure": null
+    },
+    {
+      "scenario": "worth_spend",
+      "arm": "A",
+      "decision": "WORK",
+      "required": false,
+      "required_status": "executed",
+      "optional": true,
+      "tokens": 1472,
+      "pressure": null
+    },
+    {
+      "scenario": "surprise",
+      "arm": "C",
+      "decision": "WORK",
+      "required": false,
+      "required_status": "blocked",
+      "optional": true,
+      "tokens": 1172,
+      "pressure": {
+        "optional_cost": 334,
+        "pending_cost": 358,
+        "pressure": 34,
+        "available_after_optional": 237
+      }
+    },
+    {
+      "scenario": "surprise",
+      "arm": "A",
+      "decision": "WORK",
+      "required": false,
+      "required_status": "blocked",
+      "optional": true,
+      "tokens": 1113,
+      "pressure": null
+    },
+    {
+      "scenario": "surprise",
+      "arm": "B",
+      "decision": "WORK",
+      "required": false,
+      "required_status": "blocked",
+      "optional": true,
+      "tokens": 1123,
+      "pressure": null
+    },
+    {
+      "scenario": "surprise",
+      "arm": "E",
+      "decision": "WORK",
+      "required": false,
+      "required_status": "blocked",
+      "optional": true,
+      "tokens": 1026,
+      "pressure": {
+        "optional_cost": 334,
+        "pending_cost": 358,
+        "pressure": 0,
+        "available_after_optional": 493
+      }
+    },
+    {
+      "scenario": "surprise",
+      "arm": "D",
+      "decision": "WORK",
+      "required": false,
+      "required_status": "blocked",
+      "optional": true,
+      "tokens": 1164,
+      "pressure": null
+    },
+    {
+      "scenario": "idle",
+      "arm": "B",
+      "decision": "SKIP",
+      "required": true,
+      "required_status": "executed",
+      "optional": false,
+      "tokens": 1050,
+      "pressure": null
+    },
+    {
+      "scenario": "idle",
+      "arm": "D",
+      "decision": "SKIP",
+      "required": true,
+      "required_status": "executed",
+      "optional": false,
+      "tokens": 1050,
+      "pressure": null
+    },
+    {
+      "scenario": "idle",
+      "arm": "E",
+      "decision": "SKIP",
+      "required": true,
+      "required_status": "executed",
+      "optional": false,
+      "tokens": 1050,
+      "pressure": {
+        "optional_cost": 334,
+        "pending_cost": 358,
+        "pressure": 16,
+        "available_after_optional": 301
+      }
+    },
+    {
+      "scenario": "idle",
+      "arm": "C",
+      "decision": "SKIP",
+      "required": true,
+      "required_status": "executed",
+      "optional": false,
+      "tokens": 1050,
+      "pressure": {
+        "optional_cost": 334,
+        "pending_cost": 358,
+        "pressure": 87,
+        "available_after_optional": 45
+      }
+    },
+    {
+      "scenario": "idle",
+      "arm": "A",
+      "decision": "SKIP",
+      "required": true,
+      "required_status": "executed",
+      "optional": false,
+      "tokens": 1050,
+      "pressure": null
+    }
+  ]
+}
