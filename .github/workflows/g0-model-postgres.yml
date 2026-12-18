@@ -9,7 +9,7 @@ permissions:
 jobs:
   integration:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -62,6 +62,32 @@ jobs:
             unique(chat_id,binding_epoch,transport,transport_message_id));
           CREATE TABLE test_inbox(chat_id text, msg text, body text, primary key(chat_id,msg));
           CREATE TABLE fixture_files(path text primary key, body text not null);
+          CREATE SCHEMA scheduler;
+          CREATE TABLE scheduler.jobs(job_id text primary key, schedule_kind text not null, enabled boolean not null, schedule_expr text not null, next_run_at_utc bigint not null, delivery_targets_json text not null);
+          CREATE TABLE scheduler.job_runs(run_id text primary key, job_id text not null references scheduler.jobs(job_id), scheduled_for_utc bigint not null, status text not null, result_summary text, unique(job_id,scheduled_for_utc));
+          CREATE TABLE scheduler.delivery_outbox(delivery_key text primary key, job_id text not null, run_id text not null, payload_json text not null, state text not null);
+          CREATE TABLE test_job_definitions(job_id text primary key references scheduler.jobs(job_id), prompt text not null);
+          CREATE FUNCTION claim_due(p_now bigint) RETURNS TABLE(run_id text, job_id text, prompt text) LANGUAGE sql AS $$
+            WITH due AS (
+              SELECT j.job_id,j.next_run_at_utc FROM scheduler.jobs j
+              WHERE j.enabled AND j.next_run_at_utc<=p_now ORDER BY j.next_run_at_utc,j.job_id LIMIT 1 FOR UPDATE SKIP LOCKED
+            ), claimed AS (
+              INSERT INTO scheduler.job_runs(run_id,job_id,scheduled_for_utc,status)
+              SELECT due.job_id||':'||due.next_run_at_utc,due.job_id,due.next_run_at_utc,'running' FROM due
+              ON CONFLICT ON CONSTRAINT job_runs_job_id_scheduled_for_utc_key DO NOTHING RETURNING scheduler.job_runs.run_id,scheduler.job_runs.job_id
+            ), disabled AS (
+              UPDATE scheduler.jobs j SET enabled=false FROM claimed c WHERE j.job_id=c.job_id RETURNING j.job_id
+            )
+            SELECT c.run_id,c.job_id,d.prompt FROM claimed c JOIN disabled b USING(job_id) JOIN test_job_definitions d USING(job_id)
+          $$;
+          CREATE FUNCTION deliver_job() RETURNS void LANGUAGE plpgsql AS $$
+          DECLARE item scheduler.delivery_outbox%rowtype;
+          BEGIN
+            SELECT * INTO item FROM scheduler.delivery_outbox WHERE state='pending' ORDER BY delivery_key LIMIT 1 FOR UPDATE;
+            IF NOT FOUND THEN RETURN; END IF;
+            INSERT INTO test_inbox VALUES(item.payload_json::json->>'chat_id',item.delivery_key,item.payload_json::json->>'body');
+            UPDATE scheduler.delivery_outbox SET state='delivered' WHERE delivery_key=item.delivery_key;
+          END $$;
           CREATE FUNCTION resume_delivery() RETURNS void LANGUAGE plpgsql AS $$
           DECLARE item agent.message_mailbox%rowtype;
           BEGIN
@@ -90,7 +116,7 @@ jobs:
           import json, pathlib, secrets, subprocess, time, urllib.request
           report = {"model": "Qwen3-0.6B-Q8_0", "engine": "llama.cpp b6401",
                     "reference": "8f9bc70b944838ec01cff0d28aa8c8bfb648e9ea",
-                    "scope": "synthetic PostgreSQL schema projections; short control prompt", "tests": {}}
+                    "scope": "synthetic PostgreSQL mailbox and scheduler projections; short control prompt, controlled scheduler clock", "tests": {}}
           out = pathlib.Path("evidence/report.json")
           def save():
               out.write_text(json.dumps(report, indent=2))
@@ -208,6 +234,41 @@ jobs:
               reader=exchange("memory_after_restart","Read /home/hatch/MEMORY.md and report the exact verification marker.",
                               [read_tool([memory])],{("read",memory)})
               check("fresh_model_session_retrieved_memory",len(reader["calls"])==1 and reader["calls"][0]["allowed"] and token in reader["final"])
+              # Advance a synthetic clock through a one-shot scheduled occurrence.
+              # The job prompt is persisted before dispatch, with no chat history supplied.
+              now=1000
+              sql("""
+              INSERT INTO scheduler.jobs VALUES
+                ('due','once',true,'1001',1001,'["scheduled-target"]'),
+                ('future','once',true,'2000',2000,'["other"]'),
+                ('disabled','once',false,'1000',1000,'["other"]');
+              INSERT INTO test_job_definitions VALUES
+                ('due','Read /home/hatch/MEMORY.md and report the exact verification marker.'),
+                ('future','Do not run yet.'),('disabled','Do not run.');
+              """)
+              check("scheduler_no_early_execution",sql("SELECT count(*) FROM claim_due(1000);")=="0")
+              restart()
+              # Claim with the database clock fixture set past the scheduled time.
+              job=json.loads(sql("SELECT row_to_json(c)::text FROM claim_due(1001) c;"))
+              check("scheduler_only_due_enabled_job_claimed",job["job_id"]=="due")
+              check("scheduler_claim_idempotent",sql("SELECT count(*) FROM claim_due(1001);")=="0")
+              scheduled=exchange("scheduled_model",job["prompt"],[read_tool([memory])],{("read",memory)})
+              check("scheduled_model_read_persistent_memory",len(scheduled["calls"])==1 and scheduled["calls"][0]["allowed"] and token in scheduled["final"])
+              sql("""
+              BEGIN;
+              UPDATE scheduler.job_runs SET status='succeeded',result_summary=:'body' WHERE run_id=:'run';
+              INSERT INTO scheduler.delivery_outbox
+                SELECT :'run',:'job',:'run',json_build_object('chat_id',delivery_targets_json::json->>0,'body',:'body'::text)::text,'pending'
+                FROM scheduler.jobs WHERE job_id=:'job';
+              COMMIT;
+              """,run=job["run_id"],job=job["job_id"],body=scheduled["final"])
+              restart()
+              check("scheduled_result_pending_after_restart",sql("SELECT count(*) FROM scheduler.delivery_outbox WHERE state='pending';")=="1")
+              sql("SELECT deliver_job(); SELECT deliver_job();")
+              check("scheduled_model_result_delivered_once",sql("SELECT count(*) FROM test_inbox WHERE chat_id='scheduled-target';")=="1" and
+                    sql("SELECT (body=:'body')::text FROM test_inbox WHERE chat_id='scheduled-target' AND msg=:'run';",body=scheduled["final"],run=job["run_id"])=="true")
+              check("scheduled_outbox_confirmed",sql("SELECT state FROM scheduler.delivery_outbox;")=="delivered")
+              check("future_and_disabled_jobs_not_run",sql("SELECT count(*) FROM scheduler.job_runs;")=="1")
           finally:
               save()
           PY
