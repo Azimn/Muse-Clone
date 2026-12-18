@@ -1,0 +1,14 @@
+test_bad_time (test_wake_gap.TestWakeGap.test_bad_time) ... ok
+test_concurrent_pager_checks (test_wake_gap.TestWakeGap.test_concurrent_pager_checks) ... ok
+test_duplicate_and_conflicting_receipts (test_wake_gap.TestWakeGap.test_duplicate_and_conflicting_receipts) ... ok
+test_new_verified_wake_cancels_stale_and_rearms (test_wake_gap.TestWakeGap.test_new_verified_wake_cancels_stale_and_rearms) ... ok
+test_no_request_while_active_paused_or_unknown (test_wake_gap.TestWakeGap.test_no_request_while_active_paused_or_unknown) ... ok
+test_no_verified_baseline (test_wake_gap.TestWakeGap.test_no_verified_baseline) ... ok
+test_out_of_order_completion_does_not_rearm (test_wake_gap.TestWakeGap.test_out_of_order_completion_does_not_rearm) ... ok
+test_restart_and_exact_acceptance (test_wake_gap.TestWakeGap.test_restart_and_exact_acceptance) ... ok
+test_threshold_and_one_request (test_wake_gap.TestWakeGap.test_threshold_and_one_request) ... ok
+
+----------------------------------------------------------------------
+Ran 9 tests in 0.014s
+
+OK
